@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>REproject</title>
 <meta name="description" content="REproject, deux simulateurs pédagogiques fictifs de salle de commande, un REP 3 boucles et un RBMK-1000 : pupitres défilants, scénarios, pannes, sauvegardes, sons synthétisés.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -265,11 +265,17 @@ body.dcloss .mod{filter:grayscale(1) brightness(.55)}
 #launcher .lfoot{font-size:15px;color:var(--dim);letter-spacing:.06em}
 body.sim-rbmk #scram{background:radial-gradient(#ffc06c,#c46a0a 70%);border-color:#5a3004}
 
+html,body{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%;overscroll-behavior:none}
+#zoomReset{display:none;position:fixed;right:10px;bottom:10px;z-index:99999;padding:8px 12px;font:600 13px var(--ui-font);background:#101a22;color:#cfe3ee;border:1px solid #3a5568;border-radius:6px;opacity:.9}
+
+#launcher .lver{display:block;margin-top:14px;font-style:normal;font-family:var(--mono);font-size:18px;letter-spacing:.08em;color:var(--dim)}
+
 </style>
 </head>
 <body>
 <div id="viewport"></div>
 <script>
+window.REP_VER={v:"2.4",d:"2026-12-17"};
 /* ===========================================================
    MOTEUR DE SIMULATION — REP 3 boucles type REP (fictif / pédagogique)
    Aucune dépendance DOM. Unités SI en interne (W, kg, s, K/°C, bar).
@@ -326,7 +332,7 @@ E.create = function (kind, opts) {
   const S = {
     ver: 2, t: 0, name: 'REproject tranche 2 (fictif)', scen: opts.scen || 'HFP', bu,
     n: 1, c: 1, rho: 0, per: 9999, sur: 0, D: K.DF.slice(), Q: K.Pn, Qfis: K.Pn,
-    pos: [218, 228, 228, 228, 228, 228, 228], rodSel: 0, rodMode: 'auto', rodCmd: 0, rodSpeed: 48,
+    pos: [218, 228, 228, 228, 228, 228, 228], rodSel: 0, rodMode: 'auto', rodCmd: 0, rodSpeed: 72,
     rodStuck: -1, rodDropPcm: 0, rodDropped: false,
     trip: { on: false, why: '', t: 0, rtb: [true, true], log: [], latch: {} },
     cb: ChfpOf(bu), cbMode: 'manu', dilFlow: 0, borFlow: 0, dilTarget: 0, makeup: 'off',
@@ -2287,8 +2293,8 @@ function lamp(o) {
 /* ---- bouton ---- */
 function btn(o) {
   const e = h('button', 'btn' + (o.cls ? ' ' + o.cls : '')); e.dataset.base = e.className; e.innerHTML = (o.led === false ? '' : '<i></i>') + o.nm; tip(e, o);
-  e.addEventListener('click', ev => { UI.click(); o.click(ev); });
-  if (o.hold) { const go = d => { if (o.hold(d)) { clearInterval(e._iv); e._iv = setInterval(() => o.hold(d), 120); } }; e.addEventListener('pointerdown', () => { UI.click(); e._hold = true; o.hold(1); }); ['pointerup', 'pointerleave', 'pointercancel'].forEach(n => e.addEventListener(n, () => { if (e._hold) { e._hold = false; o.hold(0); } })); }
+  e.addEventListener('click', ev => { if (o.click) { UI.click(); o.click(ev); } });
+  if (o.hold) { e.style.touchAction = 'none'; e.addEventListener('pointerdown', () => { UI.click(); e._hold = true; e._t0 = Date.now(); o.hold(1); }); ['pointerup', 'pointerleave', 'pointercancel'].forEach(n => e.addEventListener(n, () => { if (e._hold) { e._hold = false; o.hold(0); if (o.tap && Date.now() - e._t0 < 400) o.tap(); } })); }
   return { el: e, upd: S => { if (o.on) { const v = o.on(S); setC(e, (o.cls || '') + (v ? ' on' + (o.ledc ? ' ' + o.ledc : '') : '') + (o.dis && o.dis(S) ? ' dis' : '')); } else if (o.dis) setC(e, (o.cls || '') + (o.dis(S) ? ' dis' : '')); } };
 }
 /* ---- sélecteur segmenté ---- */
@@ -2307,7 +2313,7 @@ function slider(o) {
 }
 /* ---- canevas ---- */
 function cvs(o) {
-  const e = h('canvas', 'cv'); const dpr = 1.5; e.width = o.w * dpr; e.height = o.h * dpr; e.style.width = o.w + 'px'; e.style.height = o.h + 'px'; tip(e, o);
+  const e = h('canvas', 'cv'); const dpr = /iP(hone|ad|od)|Macintosh.*Mobile/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform)) ? 1 : 1.5; e.width = o.w * dpr; e.height = o.h * dpr; e.style.width = o.w + 'px'; e.style.height = o.h + 'px'; tip(e, o);
   const ctx = e.getContext('2d'); ctx.scale(dpr, dpr); let n = 0, every = o.every || 1;
   const w = { el: e, upd: S => { if ((n++ % every) === 0) { ctx.clearRect(0, 0, o.w, o.h); o.draw(ctx, S, o.w, o.h); } }, ctx };
   return w;
@@ -2530,11 +2536,13 @@ function deskNeu() {
     group(rodWs, 'row2', 'gap:4px;margin:0;flex-wrap:nowrap'),
     group([seg({ nm: 'Mode de commande', opts: [['auto', 'AUTO'], ['manu', 'MANUEL']], get: S => S.rodMode, set: v => C('rodMode', v), tip: 'AUTO : le banc R suit Tmoy−Tréf. MANUEL : l\'opérateur déplace le banc sélectionné.' }),
       seg({ nm: 'Banc sélectionné', opts: bankNames.map((n, i) => [i, n]), get: S => S.rodSel, set: v => C('rodSel', v) })]),
-    group([btn({ nm: '▲ Extraire', cls: 'g', hold: d => { C('rodCmd', d); return d > 0; }, dis: S => S.rodMode !== 'manu' || S.trip.on, tip: 'Maintenir pour extraire le banc sélectionné à la vitesse choisie.' }),
-      btn({ nm: '▼ Insérer', cls: 'r', hold: d => { C('rodCmd', -d); return d > 0; }, dis: S => S.rodMode !== 'manu' || S.trip.on }),
+    group([btn({ nm: '▲ Extraire', cls: 'g', hold: d => { C('rodCmd', d); return d > 0; }, tap: () => C('rodMove', { i: -1, d: 6 }), dis: S => S.rodMode !== 'manu' || S.trip.on, tip: 'Maintenir pour extraire le banc sélectionné à la vitesse choisie. Un simple clic = 6 pas.' }),
+      btn({ nm: '▼ Insérer', cls: 'r', hold: d => { C('rodCmd', -d); return d > 0; }, tap: () => C('rodMove', { i: -1, d: -6 }), dis: S => S.rodMode !== 'manu' || S.trip.on }),
       btn({ nm: '+10 pas', click: () => C('rodMove', { i: -1, d: 10 }), led: false, dis: S => S.rodMode !== 'manu' }), btn({ nm: '−10 pas', click: () => C('rodMove', { i: -1, d: -10 }), led: false, dis: S => S.rodMode !== 'manu' })]),
     slider({ nm: 'Vitesse', min: 8, max: 72, step: 1, unit: 'pas/min', get: S => S.rodSpeed, set: v => C('rodSpeed', v) }),
-    group([lcd({ nm: 'Écart Tmoy−Tréf', unit: '°C', get: S => S.Tavg - S.Tref, dec: 2, lim: [-3, -1.5, 1.5, 3] }), lcd({ nm: 'Banc sél.', get: S => bankNames[S.rodSel] + ' ' + S.pos[S.rodSel].toFixed(0) + ' pas', cls: 'sm' }), lcd({ nm: 'Limite insert. R', unit: 'pas', get: S => 130 + 80 * S.Qfrac, dec: 0, cls: 'sm' })]),
+    group([lcd({ nm: 'Écart Tmoy−Tréf', unit: '°C', get: S => S.Tavg - S.Tref, dec: 2, lim: [-3, -1.5, 1.5, 3] }), lcd({ nm: 'Banc sél.', get: S => bankNames[S.rodSel] + ' ' + S.pos[S.rodSel].toFixed(0) + ' pas', cls: 'sm' }), lcd({ nm: 'Limite insert. R', unit: 'pas', get: S => 130 + 80 * S.Qfrac, dec: 0, cls: 'sm' }),
+      lcd({ nm: 'Mouvement', get: S => { const c = S.trip.on ? -1 : S.rodMode === 'manu' ? S.rodCmd : (Math.abs(S.Tavg - S.Tref) > 0.7 ? (S.Tavg > S.Tref ? -1 : 1) : 0); return c > 0 ? '▲ EXTRACT.' : c < 0 ? '▼ INSERT.' : '■ ARRÊT'; }, cls: 'sm' }),
+      lcd({ nm: 'Réact. barres', unit: 'pcm', get: S => S.rhoParts[0], dec: 0, cls: 'sm', tip: 'Contribution des bancs de grappes au bilan de réactivité (négatif = insérés).' })]),
     group([lamp({ nm: 'Chute de grappe', get: S => S.rodDropPcm > 0 ? 'rf' : false }), lamp({ nm: 'Grappe bloquée', get: S => S.rodStuck >= 0 ? 'a' : false }), lamp({ nm: 'Limite insertion basse', get: S => Engine.ALARMS && S.al.rilLo && S.al.rilLo.st ? 'a' : false }), btn({ nm: 'Remonter grappe', click: () => C('rodDropClear'), dis: S => S.rodDropPcm <= 0, led: false })]),
   ]);
   const sigs = [['hiFlux', 'Flux haut 109 %'], ['sur', 'Taux croiss. élevé'], ['pzLoP', 'P pressur. basse 130'], ['pzHiP', 'P pressur. haute 163,5'], ['pzHiL', 'Niveau pressur. haut'], ['loFlow', 'Débit primaire bas'], ['sgLL', 'Niveau GV très bas'], ['turbTrip', 'Déclench. turbine'], ['si', 'Injection sécurité'], ['dnbr', 'Marge DNB basse'], ['ot', 'ΔT surpuissance'], ['dc', 'Perte 125 V CC']];
@@ -2976,8 +2984,8 @@ function deskReacR() {
     group(grpBars, 'row2', 'gap:8px;margin:0;flex:none'),
     group([
       lcd({ nm: 'Groupe sélectionné', get: S => GNAME[S.rodSel] + ' · ' + EngineR.GRP[S.rodSel].n + ' grappes', cls: 'sm' }),
-      btn({ nm: '⇧ Extraire', cls: 'g', hold: v => { C('rodCmd', { g: -1, d: v ? -1 : 0 }); }, led: false, tip: 'Maintenir pour extraire le groupe sélectionné (17,5 s pour une course complète).' }),
-      btn({ nm: '⇩ Insérer', cls: 'r', hold: v => { C('rodCmd', { g: -1, d: v ? 1 : 0 }); }, led: false, tip: 'Maintenir pour insérer le groupe sélectionné.' }),
+      btn({ nm: '⇧ Extraire', cls: 'g', hold: v => { C('rodCmd', { g: -1, d: v ? -1 : 0 }); }, tap: () => C('rodMove', { g: -1, d: -0.04 }), led: false, tip: 'Maintenir pour extraire le groupe sélectionné (17,5 s pour une course complète). Un simple clic = 4 % de course.' }),
+      btn({ nm: '⇩ Insérer', cls: 'r', hold: v => { C('rodCmd', { g: -1, d: v ? 1 : 0 }); }, tap: () => C('rodMove', { g: -1, d: 0.04 }), led: false, tip: 'Maintenir pour insérer le groupe sélectionné.' }),
       btn({ nm: 'Pas −2 %', click: () => C('rodMove', { g: -1, d: -0.02 }), led: false }), btn({ nm: 'Pas +2 %', click: () => C('rodMove', { g: -1, d: 0.02 }), led: false }),
     ], 'row2', 'margin:4px 0 0'),
     seg({ nm: 'Régulation automatique (AR)', opts: [['press', 'AUTO PRESSION'], ['power', 'AUTO PUISSANCE'], ['manu', 'MANUEL']], get: S => S.arMode, set: v => C('arMode', v), tip: 'AR en pression : maintient la pression tambours en suivant la demande vapeur. En puissance : maintient la consigne neutronique.' }),
@@ -3286,11 +3294,32 @@ const DESK_NAMES_R = [['SYNOPTIQUE', 'vue globale'], ['RÉACTEUR', 'grappes · O
   window.addEventListener('keydown', firstGesture, { capture: true });
 
   /* ---------- mise à l'échelle 16/9 ---------- */
-  function fit() {
-    const w = vp.clientWidth || window.innerWidth, hh = vp.clientHeight || window.innerHeight; const s = Math.min(w / 1920, hh / 1080); A.scale = s;
-    stage.style.transform = `scale(${s})`; stage.style.left = Math.round((w - 1920 * s) / 2) + 'px'; stage.style.top = Math.round((hh - 1080 * s) / 2) + 'px';
+  const ZMAX = 2.2; let zoom = 1, px = 0, py = 0;
+  function place() {
+    const w = vp.clientWidth || window.innerWidth, hh = vp.clientHeight || window.innerHeight, base = Math.min(w / 1920, hh / 1080);
+    zoom = Math.max(1, Math.min(ZMAX, zoom)); const S = base * zoom; A.scale = S;
+    const sw = 1920 * S, sh = 1080 * S;
+    px = sw <= w ? (w - sw) / 2 : Math.max(w - sw, Math.min(0, px)); py = sh <= hh ? (hh - sh) / 2 : Math.max(hh - sh, Math.min(0, py));
+    stage.style.transform = `scale(${S})`; stage.style.left = Math.round(px) + 'px'; stage.style.top = Math.round(py) + 'px';
+    const zb = $('zoomReset'); if (zb) zb.style.display = zoom > 1.01 ? 'block' : 'none';
   }
-  window.addEventListener('resize', fit); fit();
+  function fit() { zoom = 1; px = py = 0; place(); }
+  window.addEventListener('resize', fit); window.addEventListener('orientationchange', () => setTimeout(fit, 250)); fit();
+  /* zoom tactile maison (le zoom natif d'iOS saturait la mémoire sur la scène 1920×1080) */
+  (function () {
+    const zb = document.createElement('button'); zb.id = 'zoomReset'; zb.textContent = '⤢ Zoom 1×'; zb.onclick = fit; document.body.appendChild(zb);
+    let g = null; const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY), mid = t => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach(n => document.addEventListener(n, e => e.preventDefault(), { passive: false }));
+    document.addEventListener('touchstart', e => { if (e.touches.length === 2) { const m = mid(e.touches); g = { d: dist(e.touches), z: zoom, px, py, m, base: Math.min((vp.clientWidth || innerWidth) / 1920, (vp.clientHeight || innerHeight) / 1080) }; e.preventDefault(); } }, { passive: false });
+    document.addEventListener('touchmove', e => {
+      if (e.touches.length !== 2 || !g) return; e.preventDefault();
+      const m = mid(e.touches), z = Math.max(1, Math.min(ZMAX, g.z * dist(e.touches) / g.d)), S0 = g.base * g.z, S = g.base * z;
+      const fx = (g.m[0] - g.px) / S0, fy = (g.m[1] - g.py) / S0;
+      zoom = z; px = m[0] - fx * S; py = m[1] - fy * S; place();
+    }, { passive: false });
+    document.addEventListener('touchend', e => { if (e.touches.length < 2) g = null; });
+    document.addEventListener('touchcancel', () => { g = null; });
+  })();
 
   /* ---------- tooltips (mode observation) ---------- */
   const tipc = $('tipcard');
@@ -3474,15 +3503,16 @@ const DESK_NAMES_R = [['SYNOPTIQUE', 'vue globale'], ['RÉACTEUR', 'grappes · O
   let started = false;
   function openLauncher() { A.modal = true; $('modal').classList.remove('show'); $('launcher').classList.add('show'); hideTip(); renderLauncher(); }
   function closeLauncher() { $('launcher').classList.remove('show'); A.modal = false; last = performance.now(); started = true; }
+  const VER = window.REP_VER || { v: '?', d: '?' };
   function renderLauncher() {
     const L = $('launcher');
-    L.innerHTML = `<div class="lhead"><b>REPROJECT</b><span>Simulateurs pédagogiques de salle de commande — choisissez une installation</span></div><div class="lcards">${['rep', 'rbmk'].map(id => { const c = CARDS[id], au = readSlot('auto', id); return `<div class="lcard ${id}"><h2>${id === 'rep' ? 'REP' : 'RBMK'}<small>${esc(SIMS[id].name)}</small></h2><div class="ltag">${c.tag}</div><p>${c.txt}</p><ul>${c.li.map(x => `<li>${x}</li>`).join('')}</ul><div class="lact"><button class="mbtn pri" data-go="${id}">▶ Lancer ce simulateur</button>${au ? `<button class="mbtn" data-resume="${id}">↺ Reprendre l'autosauvegarde<small>${esc(au.meta.name)} — ${fmtT(au.meta.t)}</small></button>` : ''}${started && SIM.id === id ? `<button class="mbtn" data-cont="1">Continuer la simulation en cours</button>` : ''}</div></div>`; }).join('')}</div><div class="lfoot">Simulateurs fictifs à but éducatif — valeurs stylisées, aucune installation réelle représentée. Tout s'exécute dans votre navigateur.</div>`;
+    L.innerHTML = `<div class="lhead"><b>REPROJECT</b><span>Simulateurs pédagogiques de salle de commande — choisissez une installation</span><em class="lver">V ${VER.v} _ mise en ligne : ${VER.d}</em></div><div class="lcards">${['rep', 'rbmk'].map(id => { const c = CARDS[id], au = readSlot('auto', id); return `<div class="lcard ${id}"><h2>${id === 'rep' ? 'REP' : 'RBMK'}<small>${esc(SIMS[id].name)}</small></h2><div class="ltag">${c.tag}</div><p>${c.txt}</p><ul>${c.li.map(x => `<li>${x}</li>`).join('')}</ul><div class="lact"><button class="mbtn pri" data-go="${id}">▶ Lancer ce simulateur</button>${au ? `<button class="mbtn" data-resume="${id}">↺ Reprendre l'autosauvegarde<small>${esc(au.meta.name)} — ${fmtT(au.meta.t)}</small></button>` : ''}${started && SIM.id === id ? `<button class="mbtn" data-cont="1">Continuer la simulation en cours</button>` : ''}</div></div>`; }).join('')}</div><div class="lfoot">Simulateurs fictifs à but éducatif — valeurs stylisées, aucune installation réelle représentée. Tout s'exécute dans votre navigateur.</div>`;
     L.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => { Snd.init(); const id = b.dataset.go; mount(id, null); closeLauncher(); openMenu('scen'); }));
     L.querySelectorAll('[data-resume]').forEach(b => b.addEventListener('click', () => { Snd.init(); const id = b.dataset.resume; const sl = readSlot('auto', id); if (sl && loadFromString(sl.data, sl.meta.name)) closeLauncher(); }));
     L.querySelectorAll('[data-cont]').forEach(b => b.addEventListener('click', () => { closeLauncher(); }));
   }
   function tabSim(b) {
-    b.innerHTML = `<h4 style="margin-top:0">Simulateur actuel : ${esc(SIM.name)}</h4><p style="line-height:1.55;max-width:760px">REproject propose deux simulateurs indépendants : un <b>REP 3 boucles</b> (rétroactions négatives, bore soluble) et un <b>RBMK-1000</b> (vide positif, marge opérative, graphite). Chacun a ses pupitres, ses scénarios, ses pannes et ses sauvegardes. Changer de simulateur met la simulation en cours de côté : pensez à sauvegarder (une autosauvegarde est faite chaque minute).</p><div style="margin-top:12px"><button class="mbtn pri" id="sw">⇄ Ouvrir le sélecteur de simulateurs</button></div>`;
+    b.innerHTML = `<h4 style="margin-top:0">Simulateur actuel : ${esc(SIM.name)} <span style="font-weight:400;color:var(--dim)">· V ${VER.v} _ mise en ligne : ${VER.d}</span></h4><p style="line-height:1.55;max-width:760px">REproject propose deux simulateurs indépendants : un <b>REP 3 boucles</b> (rétroactions négatives, bore soluble) et un <b>RBMK-1000</b> (vide positif, marge opérative, graphite). Chacun a ses pupitres, ses scénarios, ses pannes et ses sauvegardes. Changer de simulateur met la simulation en cours de côté : pensez à sauvegarder (une autosauvegarde est faite chaque minute).</p><div style="margin-top:12px"><button class="mbtn pri" id="sw">⇄ Ouvrir le sélecteur de simulateurs</button></div>`;
     $('sw').addEventListener('click', () => { if (S.t > 5) autosave(true); closeMenu(); openLauncher(); });
   }
 

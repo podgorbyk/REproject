@@ -1,4 +1,4 @@
-# REproject — simulateurs de tranche nucléaire Mk2
+# REproject — simulateurs de tranche nucléaire Mk2 (V 2.4)
 
 Deux simulateurs **pédagogiques et fictifs** dans un seul fichier `index.html`, entièrement dans le navigateur. Aucune dépendance (hors polices Google, facultatives), aucun serveur. Au démarrage, un écran propose le choix :
 
