@@ -268,14 +268,33 @@ body.sim-rbmk #scram{background:radial-gradient(#ffc06c,#c46a0a 70%);border-colo
 html,body{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%;overscroll-behavior:none}
 #zoomReset{display:none;position:fixed;right:10px;bottom:10px;z-index:99999;padding:8px 12px;font:600 13px var(--ui-font);background:#101a22;color:#cfe3ee;border:1px solid #3a5568;border-radius:6px;opacity:.9}
 
+#launcher .lpdf{display:inline-block;margin-top:16px;padding:12px 22px;border:2px solid var(--blue,#4aa3df);border-radius:8px;color:#dff0fb;font-size:22px;text-decoration:none;letter-spacing:.04em;background:rgba(74,163,223,.12)}
+#launcher .lpdf:hover{background:rgba(74,163,223,.28)}
 #launcher .lver{display:block;margin-top:14px;font-style:normal;font-family:var(--mono);font-size:18px;letter-spacing:.08em;color:var(--dim)}
+
+.tb.cata{display:flex;align-items:center;gap:8px;padding:3px 12px 3px 8px;border-color:#6b5a00;color:#e8d36a}
+.tb.cata .ic{font-size:28px;line-height:1;color:#f1c40f}
+.tb.cata small{font-size:11px;letter-spacing:.12em;max-width:92px;line-height:1.05;white-space:normal;text-align:left}
+.tb.cata.arm{background:linear-gradient(#8a5a00,#5c3c00);color:#fff;border-color:var(--amber)}
+.tb.cata.on{background:linear-gradient(#a3120a,#62070a);color:#fff;border-color:#ff5a4a;animation:catab 1.1s steps(2) infinite}
+.tb.cata.on .ic{color:#fff}
+@keyframes catab{50%{box-shadow:0 0 14px 2px rgba(255,70,50,.8)}}
+@media (prefers-reduced-motion:reduce){.tb.cata.on{animation:none}}
+#top{gap:8px}
+#top .tb{padding-left:9px;padding-right:9px;flex:none}
+#top .tb.cata{padding:3px 9px 3px 7px;gap:6px}
+#top .tb.cata .ic{font-size:24px}
+#top .tb.cata small{max-width:74px}
+#top #scramWrap{flex:none}
+#top #scenChip{flex:0 1 auto;min-width:40px;overflow:hidden;text-overflow:ellipsis}
+#top .brand{flex:none}
 
 </style>
 </head>
 <body>
 <div id="viewport"></div>
 <script>
-window.REP_VER={v:"2.4",d:"2026-12-17"};
+window.REP_VER={v:"2.6",d:"2026-12-17"};
 /* ===========================================================
    MOTEUR DE SIMULATION — REP 3 boucles type REP (fictif / pédagogique)
    Aucune dépendance DOM. Unités SI en interne (W, kg, s, K/°C, bar).
@@ -426,15 +445,16 @@ function soe(S, txt, lvl) {
 E.soe = soe;
 
 /* ---------- Déclenchement réacteur ---------- */
-function doTrip(S, why) {
+function doTrip(S, why, force) {
   if (S.trip.on) return;
+  if (S.cata && !force) return; // mode catastrophe : aucun déclenchement automatique
   S.trip.on = true; S.trip.why = why; S.trip.t = S.t; S.trip.rtb = [false, false];
   S.tur.trip = true; S.tur.why = 'Sur déclenchement réacteur';
   soe(S, 'DÉCLENCHEMENT RÉACTEUR (SCRAM) : ' + why, 'r');
   S.act.spike = Math.max(S.act.spike, 1);
 }
 E.doTrip = doTrip;
-function turbTrip(S, why) { if (S.tur.trip) return; S.tur.trip = true; S.tur.why = why; soe(S, 'DÉCLENCHEMENT TURBINE : ' + why, 'r'); }
+function turbTrip(S, why) { if (S.tur.trip) return; if (S.cata && why !== 'Manuel' && why !== 'Panne injectée') return; S.tur.trip = true; S.tur.why = why; soe(S, 'DÉCLENCHEMENT TURBINE : ' + why, 'r'); }
 
 /* ---------- PAS DE SIMULATION ---------- */
 E.step = function (S, dt) {
@@ -453,7 +473,7 @@ E.step = function (S, dt) {
     const d = el.dg[i];
     const bus = i === 0 ? 'busA' : 'busB';
     const grid6 = el.busN;
-    if (el.dgAuto && !grid6 && d.st === 'off' && !d.fail) { d.st = 'start'; d.t = 0; soe(S, 'Démarrage automatique DIESEL ' + 'AB'[i], 'a'); }
+    if (el.dgAuto && !S.cata && !grid6 && d.st === 'off' && !d.fail) { d.st = 'start'; d.t = 0; soe(S, 'Démarrage automatique DIESEL ' + 'AB'[i], 'a'); }
     if (d.st === 'start') { d.t += dt; if (d.fail) { d.st = 'off'; soe(S, 'DIESEL ' + 'AB'[i] + ' : échec de démarrage', 'r'); } else if (d.t > 9) { d.st = 'run'; d.t = 0; } }
     if (d.st === 'run' && d.fail) { d.st = 'off'; soe(S, 'DIESEL ' + 'AB'[i] + ' : déclenchement', 'r'); }
     if (d.st === 'run' && grid6 && d.manual !== true) { d.t += dt; if (d.t > 600) { d.st = 'off'; d.t = 0; soe(S, 'DIESEL ' + 'AB'[i] + ' arrêté (réseau rétabli)', 'i'); } }
@@ -499,9 +519,9 @@ E.step = function (S, dt) {
     let cmd = 0, spd = S.rodSpeed;
     if (S.rodMode === 'auto' && !el.dcLoss) {
       const err = S.Tavg - S.Tref;
-      if (Math.abs(err) > 0.7) { cmd = err > 0 ? -1 : 1; spd = clamp(8 + Math.abs(err) * 22, 8, 72); }
+      if (Math.abs(err) > 0.83) { cmd = err > 0 ? -1 : 1; spd = clamp(8 + 64 * (Math.abs(err) - 1.67) / 1.11, 8, 72); } // Westinghouse générique : 8 pas/min dès 1,5 °F, 72 pas/min à 5 °F d'écart
       S.rodAutoSel = 0;
-    } else if (S.rodMode === 'manu') { cmd = S.rodCmd; spd = S.rodSpeed; }
+    } else if (S.rodMode === 'manu') { cmd = S.rodCmd; spd = S.rodSel >= 5 ? 64 : 48; } // vitesses fixes : bancs d'arrêt 64 pas/min, bancs de régulation 48 pas/min (Westinghouse générique)
     const sel = S.rodMode === 'auto' ? 0 : S.rodSel;
     if (cmd !== 0 && sel !== S.rodStuck) {
       let p = S.pos[sel] + cmd * spd / 60 * dt;
@@ -520,6 +540,7 @@ E.step = function (S, dt) {
   const rDop = -K.aD * (S.Tf - K.Tavg0);
   const voidF = S.dmg.void;
   const rMod = -mtcOf(bu) * (S.Tavg - K.Tavg0) * (1 + 0.5 * voidF) * 1 - 3000 * voidF;
+  if (S.rodRecover) { S.rodDropPcm = Math.max(0, S.rodDropPcm - 160 / 300 * dt); if (S.rodDropPcm <= 0) { S.rodRecover = false; S.rodDropPcm = 0; soe(S, 'Grappe tombée remontée et réalignée', 'a'); } }
   const rDrop = -S.rodDropPcm;
   const rhoPcm = rRods + rB + rXe + rDop + rMod + rDrop;
   S.rhoParts = [rRods, rB, rXe, rDop, rMod, rDrop];
@@ -608,7 +629,7 @@ E.step = function (S, dt) {
   for (let i = 0; i < 2; i++) {
     const v = S.porv[i];
     if (v.stuck) v.open = true;
-    else if (v.mode === 'auto') { if (!v.open && S.P > 162 && !v.iso) v.open = true; else if (v.open && S.P < 156) v.open = false; }
+    else if (v.mode === 'auto') { if (S.cata) v.open = false; else if (!v.open && S.P > 162 && !v.iso) v.open = true; else if (v.open && S.P < 156) v.open = false; }
     else if (v.mode === 'closed') v.open = false; else if (v.mode === 'open') v.open = true;
     if (v.open && !v.iso) { mPorv += 21 * (S.P / 155) * (S.pzL > 92 ? 4 : 1); }
     if (v.open && v.iso && v.stuck) mPorv += 0; // vanne d'isolement fermée
@@ -619,7 +640,7 @@ E.step = function (S, dt) {
   for (let i = 0; i < 2; i++) { const v = S.porv[i]; if (v.open && !v.iso) mPorv += 21 * (S.P / 155) * (S.pzL > 92 ? 4 : 1); }
   for (let i = 0; i < 3; i++) {
     const th = [169, 170.5, 172][i];
-    if (!S.sv[i] && S.P > th) { S.sv[i] = true; soe(S, 'Soupape de sûreté pressuriseur ' + (i + 1) + ' ouverte', 'r'); }
+    if (S.cata) S.sv[i] = false; else if (!S.sv[i] && S.P > th) { S.sv[i] = true; soe(S, 'Soupape de sûreté pressuriseur ' + (i + 1) + ' ouverte', 'r'); }
     if (S.sv[i] && S.P < th - 6) S.sv[i] = false;
     if (S.sv[i]) mPorv += 55 * (S.P / 170) * (S.pzL > 92 ? 3.5 : 1);
   }
@@ -705,9 +726,10 @@ E.step = function (S, dt) {
     if (S.pzL < 12) Qh = 0;
   } else if (S.htrMode === 'on' && pzOK) Qh = 2.0e6 * (S.pzL > 10 ? 1 : 0); else Qh = 0;
   if (S.pzL < 12) Qh = 0;
-  const sprayAvail = (S.rcp.filter(r => r.spd > 0.5).length > 0) && true;
+  const sprayHead = Math.max(0, ...S.rcp.map(r => r.spd * r.spd)); // GMPP à vitesse fixe (1500 tr/min) : la pression d'aspersion suit la hauteur manométrique
+  const sprayAvail = S.rcp.some(r => r.on) || sprayHead > 0.05;
   if (S.sprayMode === 'auto') spray = clamp((S.P - 157) / 3, 0, 1) * 42; else spray = S.sprayMan * 42;
-  spray = sprayAvail ? spray : 0;
+  spray = sprayAvail ? spray * Math.min(1, sprayHead * 1.05) : 0; S.sprayAvail = sprayAvail;
   S.pzHeat += (Qh - S.pzHeat) * Math.min(1, dt / 3); S.pzSpray += (spray - S.pzSpray) * Math.min(1, dt / 3);
   const tsatP = tsat(S.P);
   const spQ = S.pzSpray * 5800 * Math.max(tsatP - S.Tcold, 0);
@@ -791,7 +813,7 @@ E.step = function (S, dt) {
   const condAvail = crfN > 0 && cond.P < 0.35 && !S.gct.blocked && nOpen > 0 && el.busN;
   if (S.gct.mode === 'auto') {
     if (tur.brk && !tur.trip) { gctCdem = clamp((Ph - 68.5) / 4, 0, 1); } // armé pour rejet de charge (déclenche par P ou ΔTavg)
-    else gctCdem = Math.max(clamp((S.Tavg - (K.Tavg0 + 1)) / 6, 0, 1), clamp((Ph - 78) / 4, 0, 1)); // mode Tavg
+    else gctCdem = Math.max(clamp((S.Tavg - (K.Tavg0 + 0.2)) / 2, 0, 1), clamp((Ph - 78) / 4, 0, 1)); // mode Tavg : régule autour de la Tréf à vide (291,4 °C)
     if (tur.trip && Ph > 0 && S.Qfrac > 0.3) gctCdem = Math.max(gctCdem, clamp((S.Tavg - S.Tref) / 6, 0, 1));
   } else if (S.gct.mode === 'manu') gctCdem = S.gct.cMan; else gctCdem = 0;
   if (S.ris.siSig && S.gct.mode === 'auto') gctCdem = 0;
@@ -910,7 +932,7 @@ E.step = function (S, dt) {
   cv.h2 += h2gen * dt; // kg
   if (cv.par) cv.h2 = Math.max(0, cv.h2 - Math.min(cv.h2, 0.0006 * cv.h2 + 0.0015 * (cv.P > 1 ? 1 : 1)) * dt * 0.5);
   cv.h2pct = cv.h2 / (cv.h2 + 5600 * 0.0 + 90000 * 0.0 + 1) * 100 * 0 + (cv.h2 / 1000) * 0.85;   // % vol approximatif
-  cv.isoSig = cv.P > 1.5 || cv.isoSig;
+  cv.isoSig = (cv.P > 1.5 && !S.cata) || cv.isoSig;
   cv.sumpL = clamp(cv.sumpL + (mBreak + mPorv * 0.2 + mLeakTot) * dt / 400e3 * 0 + (mBreak + mLeakTot * 0.5) * dt / 1.2e5, 0, 100);
   cv.sumpL = Math.max(cv.sumpL, 0);
   cv.dose += ((0.0002 + 8 * (S.dmg.fail) * (S.dmg.rel + 0.01) + (mBreak > 1 ? S.act.pri * 0.4 : 0)) - cv.dose) * dt / 60;
@@ -1009,7 +1031,7 @@ function asgStep(S, dt, rriOk) {
   // démarrage automatique
   let lowlow = 0; for (const s of S.sg) if (s.lvl < 12.5) lowlow++;
   const sig = lowlow >= 2 || (!S.elec.busN) || (S.trip.on && S.Qfrac < 0.15 && S.mfeedTot < 40) || S.ris.siSig || !S.areRunning && !S.tur.brk && S.trip.on;
-  if (a.auto && sig && !a.started) {
+  if (a.auto && sig && !a.started && !S.cata) {
     a.started = true; soe(S, 'ASG : démarrage automatique des pompes', 'a');
     if (!a.md[0] && el.busA) a.md[0] = true; if (!a.md[1] && el.busB) a.md[1] = true; a.td = true;
   }
@@ -1025,7 +1047,7 @@ function asgStep(S, dt, rriOk) {
     const s = S.sg[i]; const e = s.lvlSp - s.lvl;
     const base = S.Q / 3 / 1.75e6;
     let w = a.valve[i] * clamp(base + 2.2 * e + (s.lvl < 20 ? 25 : 0), 0, 85);
-    if (s.lvl > 62 || s.mslb > 0 || (!s.viv && psat(s.Ts) < 25)) w = 0;
+    if (s.lvl > 62 || s.mslb > 0) w = 0; // GV rompu : ASG isolée ; un GV sain reste alimenté même VIV fermée
     want[i] = w; sum += w;
   }
   const scale = sum > cap && sum > 0 ? cap / sum : 1;
@@ -1122,14 +1144,14 @@ function protection(S, dt, Pcv) {
   const sigs = ['hiFlux', 'pzLoP', 'pzHiP', 'pzHiL', 'loFlow', 'sgLL', 'turbTrip', 'si', 'dnbr', 'ot', 'sur', 'manual'];
   if (!T.on && !S.ops.hold) {
     const names = { hiFlux: 'Flux neutronique haut (109 %)', pzLoP: 'Pression pressuriseur basse (130 bar)', pzHiP: 'Pression pressuriseur haute (163,5 bar)', pzHiL: 'Niveau pressuriseur haut (92 %)', loFlow: 'Débit primaire bas (< 90 %)', sgLL: 'Niveau GV très bas (2/3)', turbTrip: 'Déclenchement turbine (P > 50 %)', si: 'Signal d\'injection de sécurité', dnbr: 'Marge DNB insuffisante (DNBR < 1,45)', ot: 'ΔT surpuissance / T chaude haute', sur: 'Période courte / taux de croissance flux (SUR)', manual: 'Déclenchement manuel (bouton SCRAM)' };
-    for (const k of sigs) if (sig[k]) { doTrip(S, names[k]); break; }
+    for (const k of sigs) if (sig[k]) { doTrip(S, names[k], k === 'manual'); break; }
   }
   S.tripManual = false;
   // Pression sécurité
   const siBlockAllowed = S.P < 130;
   if (!siBlockAllowed) S.ris.siBlock = false;
   const sgLowP = S.sg.filter(s => psat(s.Ts) < 38).length >= 1 && S.Tavg > 200 && !S.ris.siBlock;
-  const si = (S.P < 118 && !S.ris.siBlock) || Pcv > 1.45 || sgLowP || S.siManual;
+  const si = S.cata ? !!S.siManual : ((S.P < 118 && !S.ris.siBlock) || Pcv > 1.45 || sgLowP || S.siManual);
   S.siManual = false;
   if (si && !S.ris.siSig && S.ris.mode === 'auto') {
     S.ris.siSig = true; S.ris.siT = S.t;
@@ -1146,7 +1168,7 @@ function protection(S, dt, Pcv) {
       if (!S.siVivDone && (sgLowP || Pcv > 2.0 || S.P < 90 && false)) { }
     }
     S.sg.forEach((s, i) => { if ((sgLowP && psat(s.Ts) < 40) || Pcv > 1.9 + 0.0) s.vivSig = true; });
-    if (Pcv > 2.3 && S.eas.auto && !S.eas.on[0] && !S.eas.on[1]) { S.eas.on = [true, true]; soe(S, 'Aspersion enceinte (EAS) — démarrage automatique', 'a'); }
+    if (Pcv > 2.3 && S.eas.auto && !S.cata && !S.eas.on[0] && !S.eas.on[1]) { S.eas.on = [true, true]; soe(S, 'Aspersion enceinte (EAS) — démarrage automatique', 'a'); }
     if (Pcv > 1.9 && !S.cv.iso) { S.cv.iso = true; soe(S, 'Isolement enceinte phase B', 'a'); }
   }
   if (S.ris.siSig && (S.rfc && Pcv > 1.4)) { }
@@ -1238,6 +1260,7 @@ const AL = [
   ['acc', 'ACCUMULATEURS INJECTENT', 'a', S => S.ris.accF > 1],
   ['eas', 'ASPERSION ENCEINTE', 'a', S => S.eas.flow > 0],
   ['obs', 'MODE OBSERVATION ACTIF', 'w', S => S.ops.obs],
+  ['cata', 'MODE CATASTROPHE — SÉCURITÉS AUTOMATIQUES COUPÉES', 'r', S => !!S.cata],
   ['boLo', 'DILUTION EN COURS', 'a', S => S.dilFlow > 0.5],
   ['sdm', 'MARGE À L\'ARRÊT FAIBLE', 'a', S => S.trip.on && S.rho > -0.0100 && S.Qfrac < 0.02 && S.n > 1e-4],
   ['rcsInv', 'INVENTAIRE PRIMAIRE BAS', 'r', S => S.Mtot < K.Mtot * 0.93],
@@ -1323,7 +1346,7 @@ E.cmd = function (S, name, a) {
     case 'turbRamp': S.tur.ramp = clamp(+a, 1, 120); break;
     case 'couple': {
       const t = S.tur; if (t.trip || t.brk) break;
-      const df = t.spd / 60 - S.grid.f;
+      const df = t.spd / 30 - S.grid.f;
       const ph = ((t.th + 540) % 360) - 180;
       if (!S.grid.ok || !S.elec.offsite) { soe(S, 'Couplage impossible : réseau absent', 'a'); break; }
       if (Math.abs(df) < 0.25 && Math.abs(ph) < 20) { t.brk = true; t.ref = 50; t.loadSp = Math.max(t.loadSp, 60); soe(S, 'Couplage réussi — disjoncteur de groupe FERMÉ', 'a'); }
@@ -1338,8 +1361,9 @@ E.cmd = function (S, name, a) {
     case 'ack': E.ackAlarms(S); break;
     case 'ackOne': { const w = S.al[a]; if (w) { if (w.st === 1) w.st = 2; else if (w.st === 3) w.st = 0; } break; }
     case 'obs': S.ops.obs = !!a; break;
+    case 'cata': S.cata = !!a; soe(S, a ? 'MODE CATASTROPHE ACTIVÉ — déclenchements automatiques, injection de sécurité, soupapes, ASG/EAS/diesels automatiques et isolements : COUPÉS' : 'Mode catastrophe désactivé — protections automatiques rétablies', a ? 'r' : 'a'); break;
     case 'cbMode': S.cbMode = a; break;
-    case 'rodDropClear': { if (S.rodDropPcm > 0) { S.rodDropPcm = 0; soe(S, 'Grappe tombée remontée et réalignée', 'a'); } break; }
+    case 'rodDropClear': { if (S.rodDropPcm > 0 && !S.rodRecover) { S.rodRecover = true; soe(S, 'Remontée de la grappe tombée en cours (≈ 5 min, 48 pas/min)', 'a'); } break; }
     case 'hold': S.ops.hold = !!a; break;
     case 'par': S.cv.par = !!a; break;
     default: break;
@@ -1385,7 +1409,7 @@ E.fault = function (S, id, p) {
     case 'porvStuck': { S.porv[0].stuck = true; S.porv[0].open = true; S.porvIndicLie = true; soe(S, 'PANNE : PORV n°1 bloquée ouverte (indication position fermée)', 'r'); break; }
     case 'sgtr': { S.brk.sgtr[i] = [0.00006, 0.0006][p.sz | 0]; soe(S, 'PANNE : rupture de tube GV ' + (i + 1), 'r'); break; }
     case 'mslb': { S.fault.mslb = { sg: i, size: [0.3, 1.0][p.sz | 0] }; soe(S, 'PANNE : rupture ligne vapeur GV ' + (i + 1), 'r'); break; }
-    case 'rodDrop': S.rodDropPcm = 160; S.rodDropped = true; soe(S, 'PANNE : chute de grappe', 'r'); break;
+    case 'rodDrop': S.rodRecover = false; S.rodDropPcm = 160; S.rodDropped = true; soe(S, 'PANNE : chute de grappe', 'r'); break;
     case 'rodStuck': S.rodStuck = i; soe(S, 'PANNE : grappe/banc ' + ROD_NAMES[i] + ' bloqué', 'r'); break;
     case 'rhoInsert': { const v = [50, 100, 200][p.v | 0]; S.rodDropPcm = -v; soe(S, 'PANNE : insertion de réactivité ' + v + ' pcm', 'r'); break; }
     case 'heatSinkLoss': S.fault.heatSinkLoss = true; S.sec.ok = [false, false]; soe(S, 'PANNE : perte de la source froide (SEC)', 'r'); break;
@@ -1393,7 +1417,7 @@ E.fault = function (S, id, p) {
     case 'crfLoss': S.cond.crf = [false, false, false]; soe(S, 'PANNE : perte des pompes CRF', 'r'); break;
     case 'vacLoss': S.cond.vacLoss = 0.6; soe(S, 'PANNE : dégradation du vide (entrée d\'air)', 'r'); break;
     case 'dcLoss': S.elec.bat = [3, 3]; soe(S, 'PANNE : batteries 125 V quasi épuisées', 'r'); break;
-    case 'clearAll': S.brk.loca = 0; S.brk.sgtr = [0, 0, 0]; S.brk.rcpSeal = [0, 0, 0]; S.fault = {}; S.porv.forEach(v => { v.stuck = false; v.open = false; }); S.porvIndicLie = false; S.rodDropPcm = 0; S.rodStuck = -1; S.cond.vacLoss = 0; S.sec.ok = [true, true]; el.dg.forEach(d => d.fail = false); el.offsite = true; S.grid.ok = true; S.rcp.forEach(r => { r.seal = Math.min(r.seal, 0.2); }); soe(S, 'Toutes les pannes effacées', 'a'); break;
+    case 'clearAll': S.brk.loca = 0; S.brk.sgtr = [0, 0, 0]; S.brk.rcpSeal = [0, 0, 0]; S.fault = {}; S.porv.forEach(v => { v.stuck = false; v.open = false; }); S.porvIndicLie = false; S.rodDropPcm = 0; S.rodRecover = false; S.rodStuck = -1; S.cond.vacLoss = 0; S.sec.ok = [true, true]; el.dg.forEach(d => d.fail = false); el.offsite = true; S.grid.ok = true; S.rcp.forEach(r => { r.seal = Math.min(r.seal, 0.2); }); soe(S, 'Toutes les pannes effacées', 'a'); break;
   }
 };
 
@@ -1597,6 +1621,7 @@ const AL = [
   ['fuel', 'RUPTURE DE GAINES', 'r', S => S.dmg.fail > 0.01],
   ['blk', 'PROTECTION(S) BLOQUÉE(S)', 'a', S => Object.keys(S.blk).some(k => S.blk[k])],
   ['obs', 'MODE OBSERVATION ACTIF', 'w', S => !!S.obsFlag],
+  ['cata', 'MODE CATASTROPHE — SÉCURITÉS AUTOMATIQUES COUPÉES', 'r', S => !!S.cata],
 ];
 function lvl(S) { return (S.M - M0) / KGMM; }
 R.ALARMS = AL.map(a => ({ id: a[0], txt: a[1], pri: a[2] }));
@@ -1648,7 +1673,7 @@ function inner(S, h) {
   S.tg.forEach((t, i) => {
     const trip = t.trip;
     if (!trip) {
-      if (t.spd > 3300) { t.trip = true; t.why = 'Survitesse'; soe(S, 'TG-' + (7 + i) + ' DÉCLENCHÉ : survitesse', 'r'); }
+      if (S.cata) { } else if (t.spd > 3300) { t.trip = true; t.why = 'Survitesse'; soe(S, 'TG-' + (7 + i) + ' DÉCLENCHÉ : survitesse', 'r'); }
       else if (Pd < 50 || (S.az && Pd < 58)) { t.trip = true; t.why = 'Pression vapeur basse'; soe(S, 'TG-' + (7 + i) + ' DÉCLENCHÉ : pression vapeur basse', 'r'); }
       else if (S.cond.P > 0.3) { t.trip = true; t.why = 'Vide condenseur'; soe(S, 'TG-' + (7 + i) + ' DÉCLENCHÉ : vide condenseur', 'r'); }
       else if (!S.pump.length) { }
@@ -1683,7 +1708,7 @@ function inner(S, h) {
   S.mBru = bru.open * 11.7 * Pd;
   const exh = msT + S.mBru; const pcT = (0.035 + 0.07 * exh / 1600 / Math.max(0.12, cwpFrac)) + S.cond.vacLoss; S.cond.P += (clamp(pcT, 0.03, 1.0) - S.cond.P) * Math.min(1, h / 15);
   /* --- soupapes de sûreté → bassin de barbotage --- */
-  let svF = 0; for (let k = 0; k < 2; k++) { const lim = 75 + 2 * k; if (Pd > lim || (S.svStuck && k === 0)) S.sv[k] = Math.min(1, S.sv[k] + 0.5 * h); else if (Pd < lim - 4) S.sv[k] = Math.max(0, S.sv[k] - 0.5 * h); svF += S.sv[k] * 7.0 * Pd; }
+  let svF = 0; for (let k = 0; k < 2; k++) { const lim = 75 + 2 * k; if ((Pd > lim && !S.cata) || (S.svStuck && k === 0)) S.sv[k] = Math.min(1, S.sv[k] + 0.5 * h); else if (Pd < lim - 4) S.sv[k] = Math.max(0, S.sv[k] - 0.5 * h); svF += S.sv[k] * 7.0 * Pd; }
   S.svFlow = svF;
   /* --- pompes (MCP) --- */
   S.pump.forEach((p, i) => {
@@ -1710,7 +1735,7 @@ function inner(S, h) {
   const mCh = S.brk.nch * 12 * sq, mGd = S.brk.gdh * 15000 * sq; const mb = mCh + mGd; S.brk.flow = mb;
   /* --- SAOZ (ECCS) --- */
   const ec = S.eccs; const eccSig = ec.manual || (S.cav.P > 1.25) || (Pd < 45 && S.az) || lvl(S) < -700 || S.brk.gdh > 0.02;
-  ec.sig = ec.mode === 'auto' ? (ec.sig ? !(lvl(S) > 250 && !ec.manual && S.cav.P < 1.2 && S.brk.gdh <= 0.02 && S.Pd > 45) : eccSig) : (ec.mode === 'man' ? ec.manual : false); if (!eccSig && ec.mode === 'auto' && !ec.manual) { }
+  ec.sig = (ec.mode === 'auto' && !S.cata) ? (ec.sig ? !(lvl(S) > 250 && !ec.manual && S.cav.P < 1.2 && S.brk.gdh <= 0.02 && S.Pd > 45) : eccSig) : ((ec.mode === 'man' || S.cata) && ec.mode !== 'blk' ? ec.manual : false); if (!eccSig && ec.mode === 'auto' && !ec.manual) { }
   let inj = 0; ec.pump = [0, 1, 2].map(k => !!(ec.sig && ec.pool > 0 && el.busE && !(F.eccsFail && F.eccsFail[k]) && ec.mode !== 'blk'));
   ec.pump.forEach(on => { if (on) inj += 220 * Math.sqrt(Math.max(0, 1 - Pd / 95)) * clamp((450 - lvl(S)) / 200, 0, 1); });
   let acc = 0; for (let k = 0; k < 3; k++) { if (Pd < 22 && ec.acc[k] > 0 && ec.mode !== 'blk') { const f = 200 * (1 - Pd / 22) * Math.min(1, ec.acc[k] * 3); acc += f; ec.acc[k] = Math.max(0, ec.acc[k] - f * h / 8e4); } }
@@ -1785,7 +1810,7 @@ function inner(S, h) {
   dm.rad += ((0.0001 + dm.fail * 40 + dm.melt * 400 + (S.cav.ubs ? 90 * (0.3 + dm.fail) : 0) + (dm.fire ? 60 : 0)) - dm.rad) * Math.min(1, h / 30);
   dm.stack += ((0.01 + dm.rel * 4000 + (S.brk.nch > 0 ? 0.4 * S.brk.nch : 0) * 0.02) - dm.stack) * Math.min(1, h / 45);
   /* --- protections --- */
-  const B = S.blk; if (!S.az) {
+  const B = S.blk; if (!S.az && !S.cata) {
     const nt = S.tg.filter(t => !t.trip).length;
     if (S.n > 1.15 || S.n * PN * 0.937 + S.Pdec > 1.15 * PN) azTrip(S, 'Puissance > 115 %');
     else if (!B.per && S.per > 0 && S.per < 10 && S.n > 0.02) azTrip(S, 'Période < 10 s');
@@ -1848,6 +1873,7 @@ R.cmd = function (S, c, a) {
     case 'bruMode': S.bru.mode = a; break; case 'bruMan': S.bru.man = clamp(a, 0, 1); break;
     case 'cwp': S.cond.cwp[a.i] = !!a.v; break;
     case 'dgStart': { const d = S.elec.dg[a]; if (!d.fail && d.st === 'off') { d.st = 'start'; d.t = 0; } break; } case 'dgStop': S.elec.dg[a].st = 'off'; break; case 'dgAuto': S.elec.dgAuto = !!a; break;
+    case 'cata': S.cata = !!a; soe(S, a ? 'MODE CATASTROPHE ACTIVÉ — AZ-5 automatique, SAOZ automatique, soupapes et déclenchements TG : COUPÉS' : 'Mode catastrophe désactivé — protections automatiques rétablies', a ? 'r' : 'a'); break;
     case 'eccsMode': S.eccs.mode = a; if (a === 'blk') { soe(S, 'SAOZ BLOQUÉ par l\'opérateur', 'a'); } break;
     case 'eccsGo': S.eccs.manual = true; soe(S, 'Déclenchement manuel du SAOZ', 'a'); break; case 'eccsReset': S.eccs.manual = false; S.eccs.sig = false; break;
     case 'blk': S.blk[a.k] = !!a.v; soe(S, (a.v ? 'BLOCAGE' : 'Déblocage') + ' de la protection : ' + ({ tg: 'déclenchement des 2 TG', lvl: 'niveau tambours bas', pres: 'pression basse', eccs: 'SAOZ', per: 'période courte' }[a.k] || a.k), 'a'); break;
@@ -1913,8 +1939,8 @@ const Scen = (function () {
       short: 'Arrêt à chaud, barres insérées, bore élevé. Diverger, monter en puissance, lancer la turbine, coupler au réseau.',
       brief: '<p>Après un arrêt pour rechargement, la tranche est en <b>arrêt à chaud (HZP)</b> : 291,4 °C, 155 bar, GMPP en service, barres <b>toutes insérées</b>, bore ≈ 1650 ppm. La turbine est sur vireur, les GCT-c règlent la température.</p>',
       obj: ['Extraire les barres dans l\'ordre, diluer jusqu\'à la divergence', 'Stabiliser à ≈ 10 % Pn (Tmoy = 295 °C)', 'Lancer la turbine à 1500 tr/min', 'Coupler au réseau (synchronoscope) et monter à 30 %'],
-      proc: ['Passer en mode barres <b>MANU</b>, sélectionner SA puis SB puis N2, N1, G2, G1, R et les extraire à 72 pas/min (pupitre Neutronique).', 'Diluer à 8–16 kg/s (RCV) en surveillant la période et le taux de croissance. Viser une période &gt; 60 s.', 'Après divergence : stabiliser la puissance vers 1–2 %, remettre les barres en AUTO.', 'Pupitre Turbine : consigne vitesse 1500, <b>Lancer</b>, puis coupler quand Δf &lt; 0,1 Hz et φ ≈ 0°.', 'Monter la charge à 5 MW/min en compensant par bore/barres.'],
-      init: () => { const S = base({ bu: 0.03, power: 0 }); S.pos = [0, 0, 0, 0, 0, 0, 0]; S.cb = E.C0of(S.bu) + 230; S.rodMode = 'manu'; S.rodSpeed = 72; S.xT = S.xB = S.iT = S.iB = 0; S.n = 3e-9; S.c = 3e-9; S.D = [0, 0, 0, 0, 0]; S.scen = 'startup'; return S; }, script: [{ t: 5, msg: 'Consigne : divergence autorisée, séquence de levée de barres conforme à la gamme.' }] },
+      proc: ['Passer en mode barres <b>MANU</b>, sélectionner SA puis SB puis N2, N1, G2, G1, R et les extraire (64 pas/min pour SA/SB, 48 pas/min pour les bancs de régulation ; pupitre Neutronique).', 'Diluer à 8–16 kg/s (RCV) en surveillant la période et le taux de croissance. Viser une période &gt; 60 s.', 'Après divergence : stabiliser la puissance vers 1–2 %, remettre les barres en AUTO.', 'Pupitre Turbine : consigne vitesse 1500, <b>Lancer</b>, puis coupler quand Δf &lt; 0,1 Hz et φ ≈ 0°.', 'Monter la charge à 5 MW/min en compensant par bore/barres.'],
+      init: () => { const S = base({ bu: 0.03, power: 0 }); S.pos = [0, 0, 0, 0, 0, 0, 0]; S.cb = E.C0of(S.bu) + 230; S.rodMode = 'manu'; S.xT = S.xB = S.iT = S.iB = 0; S.n = 3e-9; S.c = 3e-9; S.D = [0, 0, 0, 0, 0]; S.scen = 'startup'; return S; }, script: [{ t: 5, msg: 'Consigne : divergence autorisée, séquence de levée de barres conforme à la gamme.' }] },
     { id: 'loadfollow', title: 'Suivi de charge — 100 % → 60 % → 100 %', lvl: 'Moyen', dur: '≈ 3 h (accéléré)',
       short: 'Demande du dispatching : baisse à 600 MW puis remontée. Compenser la réactivité (bore/barres) et gérer le xénon.',
       brief: '<p>Le dispatching demande une baisse de charge à <b>≈ 630 MW (60 %)</b> à 5 MW/min, un palier de 2 h, puis retour à 100 %. En fin de cycle (bu ≈ 70 %), peu de bore à manipuler : le <b>xénon</b> et le <b>décalage axial</b> (ΔI) deviennent les enjeux.</p>',
@@ -1926,7 +1952,7 @@ const Scen = (function () {
       brief: '<p>Un déclenchement réacteur est survenu il y a <b>7 h 30</b> à 100 % Pn. L\'iode 135 s\'est désintégré en <b>xénon 135</b>, puissant poison neutronique : l\'antiréactivité du xénon dépasse 5000 pcm. La marge de réactivité disponible (dilution + barres) est limitée.</p>',
       obj: ['Évaluer la réactivité disponible (bilan de réactivité)', 'Diluer et extraire les barres pour atteindre la criticité', 'Si impossible, attendre la décroissance du xénon'],
       proc: ['Réarmer le déclenchement réacteur (SCRAM) puis la turbine.', 'Lire le bilan de réactivité : barres + bore + xénon.', 'Diluer fortement (16 kg/s) ; ≈ 20 ppm = 170 pcm.', 'Attention : le bore minimum (concentration en fin de cycle) limite la dilution.'],
-      init: () => { const S = base({ bu: 0.62 }); S.scen = 'xepit'; E.cmd(S, 'scram'); E.advance(S, 7.5 * 3600, 0.5); E.cmd(S, 'trip_reset'); E.cmd(S, 'turbReset'); S.rodMode = 'manu'; S.rodSpeed = 72; S.t = 0; S.hist.f = []; S.hist.s = []; S.soe = []; S.al = {}; return S; }, script: [{ t: 5, msg: 'Le chef de quart demande une évaluation de faisabilité du redémarrage.' }] },
+      init: () => { const S = base({ bu: 0.62 }); S.scen = 'xepit'; E.cmd(S, 'scram'); E.advance(S, 7.5 * 3600, 0.5); E.cmd(S, 'trip_reset'); E.cmd(S, 'turbReset'); S.rodMode = 'manu'; S.t = 0; S.hist.f = []; S.hist.s = []; S.soe = []; S.al = {}; return S; }, script: [{ t: 5, msg: 'Le chef de quart demande une évaluation de faisabilité du redémarrage.' }] },
     { id: 'rcptrip', title: 'Déclenchement d\'un groupe motopompe primaire', lvl: 'Facile', dur: '≈ 15 min',
       short: 'Perte du GMPP 2 à 100 % : baisse de débit, déclenchement réacteur, circulation naturelle partielle.',
       brief: '<p>À 100 % Pn, le <b>GMPP 2</b> déclenche sur défaut électrique. Le débit primaire chute ; la protection « débit bas boucle » doit déclencher le réacteur. Vous devez stabiliser la tranche en arrêt à chaud avec 2 GMPP.</p>',
@@ -2536,11 +2562,10 @@ function deskNeu() {
     group(rodWs, 'row2', 'gap:4px;margin:0;flex-wrap:nowrap'),
     group([seg({ nm: 'Mode de commande', opts: [['auto', 'AUTO'], ['manu', 'MANUEL']], get: S => S.rodMode, set: v => C('rodMode', v), tip: 'AUTO : le banc R suit Tmoy−Tréf. MANUEL : l\'opérateur déplace le banc sélectionné.' }),
       seg({ nm: 'Banc sélectionné', opts: bankNames.map((n, i) => [i, n]), get: S => S.rodSel, set: v => C('rodSel', v) })]),
-    group([btn({ nm: '▲ Extraire', cls: 'g', hold: d => { C('rodCmd', d); return d > 0; }, tap: () => C('rodMove', { i: -1, d: 6 }), dis: S => S.rodMode !== 'manu' || S.trip.on, tip: 'Maintenir pour extraire le banc sélectionné à la vitesse choisie. Un simple clic = 6 pas.' }),
+    group([btn({ nm: '▲ Extraire', cls: 'g', hold: d => { C('rodCmd', d); return d > 0; }, tap: () => C('rodMove', { i: -1, d: 6 }), dis: S => S.rodMode !== 'manu' || S.trip.on, tip: 'Maintenir pour extraire le banc sélectionné à vitesse fixe (48 ou 64 pas/min selon le banc). Un simple clic = 6 pas.' }),
       btn({ nm: '▼ Insérer', cls: 'r', hold: d => { C('rodCmd', -d); return d > 0; }, tap: () => C('rodMove', { i: -1, d: -6 }), dis: S => S.rodMode !== 'manu' || S.trip.on }),
       btn({ nm: '+10 pas', click: () => C('rodMove', { i: -1, d: 10 }), led: false, dis: S => S.rodMode !== 'manu' }), btn({ nm: '−10 pas', click: () => C('rodMove', { i: -1, d: -10 }), led: false, dis: S => S.rodMode !== 'manu' })]),
-    slider({ nm: 'Vitesse', min: 8, max: 72, step: 1, unit: 'pas/min', get: S => S.rodSpeed, set: v => C('rodSpeed', v) }),
-    group([lcd({ nm: 'Écart Tmoy−Tréf', unit: '°C', get: S => S.Tavg - S.Tref, dec: 2, lim: [-3, -1.5, 1.5, 3] }), lcd({ nm: 'Banc sél.', get: S => bankNames[S.rodSel] + ' ' + S.pos[S.rodSel].toFixed(0) + ' pas', cls: 'sm' }), lcd({ nm: 'Limite insert. R', unit: 'pas', get: S => 130 + 80 * S.Qfrac, dec: 0, cls: 'sm' }),
+    group([lcd({ nm: 'Écart Tmoy−Tréf', unit: '°C', get: S => S.Tavg - S.Tref, dec: 2, lim: [-3, -1.5, 1.5, 3] }), lcd({ nm: 'Vitesse banc', unit: 'pas/min', get: S => S.rodMode === 'auto' ? 0 : (S.rodSel >= 5 ? 64 : 48), dec: 0, cls: 'sm', tip: 'Vitesse fixe en manuel : 48 pas/min (bancs de régulation R, G1, G2, N1, N2) et 64 pas/min (bancs d\'arrêt SA, SB). En automatique la vitesse varie de 8 à 72 pas/min avec l\'écart de température (valeurs Westinghouse génériques, à confirmer pour Tihange).' }), lcd({ nm: 'Banc sél.', get: S => bankNames[S.rodSel] + ' ' + S.pos[S.rodSel].toFixed(0) + ' pas', cls: 'sm' }), lcd({ nm: 'Limite insert. R', unit: 'pas', get: S => 130 + 80 * S.Qfrac, dec: 0, cls: 'sm' }),
       lcd({ nm: 'Mouvement', get: S => { const c = S.trip.on ? -1 : S.rodMode === 'manu' ? S.rodCmd : (Math.abs(S.Tavg - S.Tref) > 0.7 ? (S.Tavg > S.Tref ? -1 : 1) : 0); return c > 0 ? '▲ EXTRACT.' : c < 0 ? '▼ INSERT.' : '■ ARRÊT'; }, cls: 'sm' }),
       lcd({ nm: 'Réact. barres', unit: 'pcm', get: S => S.rhoParts[0], dec: 0, cls: 'sm', tip: 'Contribution des bancs de grappes au bilan de réactivité (négatif = insérés).' })]),
     group([lamp({ nm: 'Chute de grappe', get: S => S.rodDropPcm > 0 ? 'rf' : false }), lamp({ nm: 'Grappe bloquée', get: S => S.rodStuck >= 0 ? 'a' : false }), lamp({ nm: 'Limite insertion basse', get: S => Engine.ALARMS && S.al.rilLo && S.al.rilLo.st ? 'a' : false }), btn({ nm: 'Remonter grappe', click: () => C('rodDropClear'), dis: S => S.rodDropPcm <= 0, led: false })]),
@@ -2566,6 +2591,7 @@ function deskNeu() {
     lcd({ nm: 'Concentration en bore', unit: 'ppm', get: S => S.cb, dec: 1, cls: 'lg' }),
     lcd({ nm: 'Tendance', unit: 'ppm/h', get: S => { if (lastCb && S.t > lastCb.t + 20) { const r = (S.cb - lastCb.c) / (S.t - lastCb.t) * 3600; rateCb += (r - rateCb) * .3; lastCb = { c: S.cb, t: S.t }; } else if (!lastCb || S.t < lastCb.t) lastCb = { c: S.cb, t: S.t }; return rateCb; }, dec: 1 }),
     lcd({ nm: 'Bore critique estimé', unit: 'ppm', get: S => S.cb + S.rho * 1e5 / Engine.helpers.aBof(S.bu), dec: 0, tip: 'Concentration qui ramènerait la réactivité à zéro à l\'état actuel.' }),
+    lcd({ nm: 'Durée dilution→crit.', unit: 'min', get: S => { const cc = S.cb + S.rho * 1e5 / Engine.helpers.aBof(S.bu); return S.dilFlow > 0.2 && S.cb > cc + 1 ? Math.min(999, (S.cb - cc) / (S.cb * S.dilFlow / S.Mtot * 60)) : 0; }, dec: 0, cls: 'sm', tip: 'Temps estimé pour atteindre le bore critique au débit de dilution actuel (0 = pas de dilution en cours ou déjà critique).' }),
     lcd({ nm: 'Bore courbe 100 %', unit: 'ppm', get: S => Engine.ChfpOf(S.bu), dec: 0, cls: 'sm', tip: 'Bore critique de référence à 100 %, xénon d\'équilibre, barres sorties.' }),
     slider({ nm: 'Dilution (eau déminér.)', min: 0, max: 16, step: .5, unit: 'kg/s', dec: 1, get: S => S.dilFlow, set: v => C('dilute', v), tip: 'Diminue le bore : réactivité positive. 1 ppm ≈ 8–10 pcm.' }),
     slider({ nm: 'Boration (acide 7000 ppm)', min: 0, max: 8, step: .25, unit: 'kg/s', dec: 2, get: S => S.borFlow, set: v => C('borate', v), tip: 'Augmente le bore : réactivité négative.' }),
@@ -2592,7 +2618,7 @@ const coreCells = (() => { const a = []; for (let y = 0; y < 15; y++) for (let x
 function deskPri() {
   const pumpMod = i => group([
     lamp({ nm: 'GMPP ' + (i + 1), n: true, get: S => S.rcp[i].trip ? 'rf' : S.rcp[i].on ? 'g' : 'a' }),
-    bar({ nm: 'Vitesse', min: 0, max: 110, dec: 0, get: S => S.rcp[i].spd * 100, col: 'b' }),
+    bar({ nm: 'Vitesse (tr/min)', min: 0, max: 1650, dec: 0, marks: [0, 1500], get: S => S.rcp[i].spd * 1500, col: 'b', tip: 'Les GMPP sont des moteurs asynchrones à vitesse fixe : 0 ou 1500 tr/min, sans réglage. Seules les phases de lancement (quelques secondes) et de ralentissement sur inertie sont visibles.' }),
     group([lcd({ nm: 'Vibration', unit: 'µm', get: S => S.rcp[i].vib, dec: 0, cls: 'sm', lim: [null, null, 60, 90] }), lcd({ nm: 'T palier', unit: '°C', get: S => S.rcp[i].tmp, dec: 0, cls: 'sm', lim: [null, null, 80, 100] }), lcd({ nm: 'Fuite joint', unit: 'm³/h', get: S => S.rcp[i].seal * 0.22, dec: 2, cls: 'sm', lim: [null, null, .3, 2] })], 'col', 'display:flex;flex-direction:column;gap:3px'),
     group([btn({ nm: 'Marche', cls: 'g', click: () => C('rcp', { i, v: true }), on: S => S.rcp[i].on, dis: S => S.rcp[i].on }), btn({ nm: 'Arrêt', cls: 'r', click: () => C('rcp', { i, v: false }), dis: S => !S.rcp[i].on })], 'row2', 'flex-direction:column;gap:4px;margin:0'),
   ], 'row2', 'width:100%;flex-wrap:nowrap;margin:0;align-items:flex-start;border-bottom:1px solid var(--grid);padding-bottom:4px');
@@ -2615,7 +2641,7 @@ function deskPri() {
     slider({ nm: 'Asp. manuelle', min: 0, max: 1, step: .05, get: S => S.sprayMan, set: v => C('spray', { mode: 'manu', v }), fmt: v => Math.round(v * 100) + ' %' }),
     label('Soupapes de décharge PORV'),
     ...[0, 1].map(i => group([lamp({ nm: 'PORV ' + (i + 1) + (i === 0 ? ' (indic.)' : ''), get: S => (i === 0 && S.porvIndicLie) ? 'g' : (S.porv[i].open ? 'rf' : 'g') }), seg({ opts: [['auto', 'AUTO'], ['open', 'OUVR.'], ['closed', 'FERM.']], get: S => S.porv[i].mode, set: v => C('porv', { i, k: 'mode', v }) }), btn({ nm: 'Isolée', on: S => S.porv[i].iso, ledc: 'a', click: () => C('porv', { i, k: 'iso', v: !UI.S.porv[i].iso }), tip: 'Vanne d\'isolement de la PORV : ferme la ligne de décharge même si la soupape est bloquée.' })], 'row2', 'margin:0;flex-wrap:nowrap')),
-    group([lamp({ nm: 'SV 1', get: S => S.sv[0] ? 'rf' : 'g' }), lamp({ nm: 'SV 2', get: S => S.sv[1] ? 'rf' : 'g' }), lamp({ nm: 'SV 3', get: S => S.sv[2] ? 'rf' : 'g' })], 'row2', 'margin:0'),
+    group([lamp({ nm: 'Asp. dispo', get: S => S.sprayAvail === false ? 'rf' : 'g', tip: 'Aspersion disponible : il faut au moins une GMPP en marche (la différence de pression entre branche froide et chaude alimente l\'arrosage). Sans pompe en service, le réglage reste sans effet.' }), lamp({ nm: 'SV 1', get: S => S.sv[0] ? 'rf' : 'g' }), lamp({ nm: 'SV 2', get: S => S.sv[1] ? 'rf' : 'g' }), lamp({ nm: 'SV 3', get: S => S.sv[2] ? 'rf' : 'g' })], 'row2', 'margin:0'),
     group([lcd({ nm: 'Rés. décharge T', unit: '°C', get: S => S.prtT, dec: 0, cls: 'sm', lim: [null, null, 55, 90] }), lcd({ nm: 'Rés. décharge P', unit: 'bar', get: S => S.prtP, dec: 1, cls: 'sm', lim: [null, null, 3, 6] })]),
   ]);
   const m3 = mod('Groupes motopompes primaires (GMPP)', 10, 1, 3, 4, [pumpMod(0), pumpMod(1), pumpMod(2), lcd({ nm: 'Alim. 6,6 kV N', get: S => S.elec.busN ? 'SOUS TENSION' : 'PERDUE', cls: 'sm', sev: S => S.elec.busN ? '' : 'r' })]);
@@ -2688,7 +2714,7 @@ function deskSec() {
 /* ===== Pupitres 4 à 6 : Turbine/Réseau, Auxiliaires & Sûreté, Alarmes ===== */
 function deskTur() {
   const sync = cvs({ w: 250, h: 250, every: 1, draw: (ctx, S, W, Hh) => {
-    const cx = W / 2, cy = Hh / 2, r = 100; const df = S.tur.spd / 60 - S.grid.f; const ph = ((S.tur.th + 540) % 360) - 180;
+    const cx = W / 2, cy = Hh / 2, r = 100; const df = S.tur.spd / 30 - S.grid.f; const ph = ((S.tur.th + 540) % 360) - 180;
     ctx.strokeStyle = '#3b444c'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.stroke();
     for (let i = 0; i < 36; i++) { const a = i * 10 * Math.PI / 180; const l = i % 3 === 0 ? 12 : 6; ctx.strokeStyle = i === 0 ? '#3fd16a' : '#7f8d97'; ctx.lineWidth = i === 0 ? 3 : 1; ctx.beginPath(); ctx.moveTo(cx + (r - l) * Math.sin(a), cy - (r - l) * Math.cos(a)); ctx.lineTo(cx + r * Math.sin(a), cy - r * Math.cos(a)); ctx.stroke(); }
     ctx.fillStyle = '#3fd16a'; ctx.fillRect(cx - 4, cy - r - 8, 8, 8);
@@ -2714,8 +2740,8 @@ function deskTur() {
   ]);
   const m3 = mod('Couplage & réseau 400 kV', 9, 1, 4, 3, [
     sync,
-    group([lcd({ nm: 'Fréquence réseau', unit: 'Hz', get: S => S.grid.ok ? S.grid.f : 0, dec: 3 }), lcd({ nm: 'Fréq. alternateur', unit: 'Hz', get: S => S.tur.spd / 60, dec: 3 }), lcd({ nm: 'Tension réseau', unit: 'kV', get: S => S.grid.ok ? 400 : 0, dec: 0 })], 'col', 'display:flex;flex-direction:column;gap:4px'),
-    lamp({ nm: 'Réseau disponible', get: S => S.grid.ok ? 'g' : 'rf' }), lamp({ nm: 'Disj. groupe fermé', get: S => S.tur.brk ? 'a' : 'g' }), lamp({ nm: 'Sync. permise', get: S => Math.abs(S.tur.spd / 60 - S.grid.f) < .25 && Math.abs(((S.tur.th + 540) % 360) - 180) < 20 && !S.tur.brk ? 'g' : false }),
+    group([lcd({ nm: 'Fréquence réseau', unit: 'Hz', get: S => S.grid.ok ? S.grid.f : 0, dec: 3 }), lcd({ nm: 'Fréq. alternateur', unit: 'Hz', get: S => S.tur.spd / 30, dec: 3 }), lcd({ nm: 'Tension réseau', unit: 'kV', get: S => S.grid.ok ? 400 : 0, dec: 0 })], 'col', 'display:flex;flex-direction:column;gap:4px'),
+    lamp({ nm: 'Réseau disponible', get: S => S.grid.ok ? 'g' : 'rf' }), lamp({ nm: 'Disj. groupe fermé', get: S => S.tur.brk ? 'a' : 'g' }), lamp({ nm: 'Sync. permise', get: S => Math.abs(S.tur.spd / 30 - S.grid.f) < .25 && Math.abs(((S.tur.th + 540) % 360) - 180) < 20 && !S.tur.brk ? 'g' : false }),
     group([btn({ nm: 'COUPLER', cls: 'g', click: () => C('couple'), dis: S => S.tur.brk || S.tur.trip, led: false }), btn({ nm: 'Découpler', cls: 'r', click: () => C('decouple'), dis: S => !S.tur.brk, led: false }), btn({ nm: 'Disj. 400 kV', on: S => S.elec.offsite, click: () => C('gridBreaker', !UI.S.elec.offsite) })]),
     note('Coupler quand l\'aiguille passe par le repère vert (haut), Δf < 0,25 Hz. Un couplage hors phase verrouille ou fait déclencher la machine.'),
   ]);
@@ -3194,6 +3220,7 @@ const DESK_NAMES_R = [['SYNOPTIQUE', 'vue globale'], ['RÉACTEUR', 'grappes · O
     <button class="tb warn" id="bObs" title="Mode observation (O) : fige tout et affiche l'aide au survol">👁 Mode observation</button>
     <button class="tb" id="bSim" title="Changer de simulateur">⇄ Simulateur</button>
     <button class="tb" id="bMenu" title="Menu (Échap)">☰ Menu</button>
+    <button class="tb cata" id="bCata" title="Mode catastrophe : coupe TOUTES les sécurités automatiques (déclenchements, injection de sécurité, soupapes, ASG, diesels, isolements) pour explorer des scénarios qui n'arriveraient jamais en réalité. Le SCRAM manuel reste disponible."><span class="ic">☢</span><small>MODE CATASTROPHE</small></button>
     <div id="scramWrap"><button id="scram">SCRAM</button><div id="scramCover" title="Soulever le capot">CAPOT — CLIQUER</div></div>
   </div>
   <div id="dangerBar"></div>
@@ -3237,6 +3264,13 @@ const DESK_NAMES_R = [['SYNOPTIQUE', 'vue globale'], ['RÉACTEUR', 'grappes · O
   setSpeed(1);
   $('bPause').addEventListener('click', () => { UI.click(); togglePause(); });
   $('bObs').addEventListener('click', () => { UI.click(); toggleObs(); });
+  let cataArm = 0;
+  $('bCata').addEventListener('click', () => {
+    UI.click(); const b = $('bCata');
+    if (S.cata) { ENG.cmd(S, 'cata', false); toast('Mode catastrophe désactivé : les protections automatiques sont rétablies.'); return; }
+    if (!cataArm) { cataArm = setTimeout(() => { cataArm = 0; b.classList.remove('arm'); b.querySelector('small').textContent = 'MODE CATASTROPHE'; }, 4000); b.classList.add('arm'); b.querySelector('small').textContent = 'CONFIRMER ?'; return; }
+    clearTimeout(cataArm); cataArm = 0; b.classList.remove('arm'); ENG.cmd(S, 'cata', true); toast('MODE CATASTROPHE : toutes les sécurités automatiques sont coupées. Le SCRAM manuel reste disponible.');
+  });
   $('bMenu').addEventListener('click', () => { UI.click(); openMenu(); });
   $('scenChip').addEventListener('click', () => openMenu('scen'));
   $('bAck').addEventListener('click', () => { ENG.ackAlarms(S); UI.click(); });
@@ -3357,7 +3391,9 @@ const DESK_NAMES_R = [['SYNOPTIQUE', 'vue globale'], ['RÉACTEUR', 'grappes · O
     const redNew = Object.keys(S.al).filter(k => S.al[k].st === 1 && ALT[k] && ALT[k].pri === 'r').length;
     if (redNew > A.lastRed && A.spd > 1) { setSpeed(1); toast('Alarme rouge : vitesse ramenée à ×1.'); }
     A.lastRed = redNew;
-    const db = $('dangerBar'); const [msg, cls] = SIM.danger(S);
+    const cb = $('bCata'); if (cb._on !== !!S.cata) { cb._on = !!S.cata; cb.classList.toggle('on', !!S.cata); cb.querySelector('small').textContent = S.cata ? 'SÉCURITÉS COUPÉES' : 'MODE CATASTROPHE'; document.body.classList.toggle('cata', !!S.cata); }
+    let [msg, cls] = SIM.danger(S); if (S.cata && !cls) { msg = 'MODE CATASTROPHE — TOUTES LES SÉCURITÉS AUTOMATIQUES SONT COUPÉES'; cls = 'a'; }
+    const db = $('dangerBar');
     const key = cls + msg; if (db._k !== key) { db._k = key; db.className = cls ? 'show ' + cls : ''; db.textContent = msg; }
     document.body.classList.toggle('dcloss', !!(S.elec && S.elec.dcLoss));
     const n = S.soe.length; const sk = n + ':' + (n ? S.soe[n - 1].t : 0);
@@ -3506,7 +3542,7 @@ const DESK_NAMES_R = [['SYNOPTIQUE', 'vue globale'], ['RÉACTEUR', 'grappes · O
   const VER = window.REP_VER || { v: '?', d: '?' };
   function renderLauncher() {
     const L = $('launcher');
-    L.innerHTML = `<div class="lhead"><b>REPROJECT</b><span>Simulateurs pédagogiques de salle de commande — choisissez une installation</span><em class="lver">V ${VER.v} _ mise en ligne : ${VER.d}</em></div><div class="lcards">${['rep', 'rbmk'].map(id => { const c = CARDS[id], au = readSlot('auto', id); return `<div class="lcard ${id}"><h2>${id === 'rep' ? 'REP' : 'RBMK'}<small>${esc(SIMS[id].name)}</small></h2><div class="ltag">${c.tag}</div><p>${c.txt}</p><ul>${c.li.map(x => `<li>${x}</li>`).join('')}</ul><div class="lact"><button class="mbtn pri" data-go="${id}">▶ Lancer ce simulateur</button>${au ? `<button class="mbtn" data-resume="${id}">↺ Reprendre l'autosauvegarde<small>${esc(au.meta.name)} — ${fmtT(au.meta.t)}</small></button>` : ''}${started && SIM.id === id ? `<button class="mbtn" data-cont="1">Continuer la simulation en cours</button>` : ''}</div></div>`; }).join('')}</div><div class="lfoot">Simulateurs fictifs à but éducatif — valeurs stylisées, aucune installation réelle représentée. Tout s'exécute dans votre navigateur.</div>`;
+    L.innerHTML = `<div class="lhead"><b>REPROJECT</b><span>Simulateurs pédagogiques de salle de commande — choisissez une installation</span><em class="lver">V ${VER.v} _ mise en ligne : ${VER.d}</em><a class="lpdf" href="principe-de-fonctionnement-REproject.pdf" target="_blank" rel="noopener">📄 Principe de fonctionnement (PDF)</a></div><div class="lcards">${['rep', 'rbmk'].map(id => { const c = CARDS[id], au = readSlot('auto', id); return `<div class="lcard ${id}"><h2>${id === 'rep' ? 'REP' : 'RBMK'}<small>${esc(SIMS[id].name)}</small></h2><div class="ltag">${c.tag}</div><p>${c.txt}</p><ul>${c.li.map(x => `<li>${x}</li>`).join('')}</ul><div class="lact"><button class="mbtn pri" data-go="${id}">▶ Lancer ce simulateur</button>${au ? `<button class="mbtn" data-resume="${id}">↺ Reprendre l'autosauvegarde<small>${esc(au.meta.name)} — ${fmtT(au.meta.t)}</small></button>` : ''}${started && SIM.id === id ? `<button class="mbtn" data-cont="1">Continuer la simulation en cours</button>` : ''}</div></div>`; }).join('')}</div><div class="lfoot">Simulateurs fictifs à but éducatif — valeurs stylisées, aucune installation réelle représentée. Tout s'exécute dans votre navigateur.</div>`;
     L.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => { Snd.init(); const id = b.dataset.go; mount(id, null); closeLauncher(); openMenu('scen'); }));
     L.querySelectorAll('[data-resume]').forEach(b => b.addEventListener('click', () => { Snd.init(); const id = b.dataset.resume; const sl = readSlot('auto', id); if (sl && loadFromString(sl.data, sl.meta.name)) closeLauncher(); }));
     L.querySelectorAll('[data-cont]').forEach(b => b.addEventListener('click', () => { closeLauncher(); }));

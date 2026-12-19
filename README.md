@@ -1,4 +1,4 @@
-# REproject — simulateurs de tranche nucléaire Mk2 (V 2.4)
+# REproject — simulateurs de tranche nucléaire Mk2 (V 2.6)
 
 Deux simulateurs **pédagogiques et fictifs** dans un seul fichier `index.html`, entièrement dans le navigateur. Aucune dépendance (hors polices Google, facultatives), aucun serveur. Au démarrage, un écran propose le choix :
 
@@ -27,6 +27,12 @@ Le bouton **⇄ Simulateur** (en-tête) ou le menu permet de changer à tout mom
 | SCRAM (REP) / AZ-5 (RBMK) | soulever le capot, puis cliquer |
 | Menu | Échap |
 
+## Mode catastrophe ☢
+Bouton ☢ dans l'en-tête, à gauche du SCRAM / AZ-5 (deux clics : armer puis confirmer). Il coupe **toutes les sécurités automatiques** pour explorer des scénarios qui n'arriveraient jamais en réalité :
+- **REP** : déclenchements réacteur et turbine, injection de sécurité automatique, soupapes PORV (mode auto) et SV du pressuriseur, ASG / EAS / diesels automatiques, isolement de l'enceinte.
+- **RBMK** : AZ-5 automatiques, SAOZ automatique, soupapes de sûreté, déclenchements des TG.
+Le SCRAM / AZ-5 **manuel** et toutes les commandes manuelles restent disponibles. Les pannes et la physique (dégradation du combustible, fusion…) continuent normalement. Cliquer à nouveau sur le bouton rétablit les protections.
+
 ## Particularités du RBMK
 - 9 groupes de grappes (RR1–6, USP, AR, AZ), marge opérationnelle de réactivité (ORM), empoisonnement xénon/iode sur deux zones axiales, effet de vide, régulation automatique (puissance ou pression) ou manuelle.
 - Bilan de réactivité en direct, tambours-séparateurs, 8 GMPP, 2 turbogroupes, BRU-K, condenseur, SAOZ, cavité du réacteur et bassin de barbotage, 3 diesels.
@@ -44,3 +50,8 @@ Chaque scénario a son briefing et ses objectifs. Le menu **Pannes** permet d'in
 
 ## Son
 Sons synthétisés en direct (ventilation, pompes, turbine, vapeur, diesels, grappes, klaxon rouge / carillon ambre répétés jusqu'à l'acquittement, sirène de SCRAM / AZ-5, Geiger, annonces vocales fr-FR optionnelles). Démarre au premier clic ; réglages dans Menu → Son.
+
+
+## Principe de fonctionnement (PDF)
+
+Le fichier `principe-de-fonctionnement-REproject.pdf` décrit les modèles et liste chaque hypothèse avec son état de vérification. Le lanceur (page de choix du réacteur) contient un lien « Principe de fonctionnement ». **Déposez le PDF dans le même dossier que `index.html`** (racine du dépôt GitHub) pour que le lien fonctionne.
